@@ -57,7 +57,7 @@ function drawScoreboard(ctx, state) {
   // Match progress: a thin line under the board that fills as the three
   // minutes run, so every frame shows how much match is left.
   const progress = Math.min(1, elapsed / MATCH_SECONDS);
-  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.fillStyle = 'rgba(255,255,255,0.30)';
   ctx.fillRect(cx - 262, 62, 524, 3);
   ctx.fillStyle = '#ffd23e';
   ctx.fillRect(cx - 262, 62, 524 * progress, 3);
@@ -83,7 +83,7 @@ function drawConfetti(ctx, t, count, area) {
   for (let i = 0; i < count; i += 1) {
     const h1 = hash01(i * 3 + 11);
     const h2 = hash01(i * 7 + 29);
-    const x = h1 * area.width + Math.sin(t * 1.7 + i) * 9;
+    const x = (area.x ?? 0) + h1 * area.width + Math.sin(t * 1.7 + i) * 9;
     const y = area.y + ((h2 * area.height + t * (26 + h1 * 30)) % area.height);
     ctx.save();
     ctx.translate(x, y);
@@ -100,7 +100,16 @@ function drawGoalBanner(ctx, state, t) {
   // A flash of the scorer's colour over the whole ground.
   ctx.fillStyle = withAlpha(team.kit, 0.13);
   ctx.fillRect(0, 0, CANVAS.width, CANVAS.height);
-  const pop = 1 + Math.sin(Math.min(t * 5, Math.PI)) * 0.05;
+  // A burst of that colour blooming behind the banner, so the still
+  // frame keeps the flash a live crowd would see.
+  const glow = ctx.createRadialGradient(
+    CANVAS.width / 2, 318, 40, CANVAS.width / 2, 318, 470,
+  );
+  glow.addColorStop(0, withAlpha(team.kit, 0.32));
+  glow.addColorStop(1, withAlpha(team.kit, 0));
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, CANVAS.width, CANVAS.height);
+  const pop = 1 + Math.sin(Math.min(t * 5, Math.PI)) * 0.07;
   ctx.save();
   ctx.translate(CANVAS.width / 2, 318);
   ctx.scale(pop, pop);
@@ -125,7 +134,11 @@ function drawGoalBanner(ctx, state, t) {
   ctx.font = 'bold 19px system-ui, sans-serif';
   ctx.fillText(`${state.home.name}  ${state.home.score} - ${state.away.score}  ${state.away.name}`, 0, 58);
   ctx.restore();
-  drawConfetti(ctx, t + 2, 120, { y: 60, width: CANVAS.width, height: 560 });
+  drawConfetti(ctx, t + 2, 300, { y: 40, width: CANVAS.width, height: 620 });
+  // A denser burst over the goal the ball went in: home attacks the
+  // right-hand goal, away the left.
+  const burstX = state.scorer === 'home' ? 936 : 88;
+  drawConfetti(ctx, t + 5, 90, { x: burstX, y: 190, width: 256, height: 420 });
 }
 
 function drawCrest(ctx, team, cx, cy, r) {
@@ -177,11 +190,14 @@ function drawTitle(ctx, state, t) {
   ctx.fillText('F I V E - A - S I D E   ·   U N D E R   T H E   L I G H T S', CANVAS.width / 2, 128);
   ctx.save();
   ctx.shadowColor = 'rgba(255,210,62,0.55)';
-  ctx.shadowBlur = 26;
+  ctx.shadowBlur = 38;
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 92px system-ui, sans-serif';
   ctx.fillText('NEON CUP', CANVAS.width / 2, 196);
   ctx.restore();
+  // A gold rule under the wordmark, tying the title to the crests below.
+  ctx.fillStyle = 'rgba(255,210,62,0.85)';
+  ctx.fillRect(CANVAS.width / 2 - 210, 248, 420, 3);
   drawCrest(ctx, state.home, CANVAS.width / 2 - 168, 316, 46);
   drawCrest(ctx, state.away, CANVAS.width / 2 + 168, 316, 46);
   ctx.fillStyle = 'rgba(255,255,255,0.9)';
@@ -288,7 +304,7 @@ function drawTrophy(ctx, cx, cy, scale) {
 function drawFulltime(ctx, state, t) {
   ctx.fillStyle = 'rgba(4,6,18,0.80)';
   ctx.fillRect(0, 0, CANVAS.width, CANVAS.height);
-  drawConfetti(ctx, t, 90, { y: 0, width: CANVAS.width, height: CANVAS.height });
+  drawConfetti(ctx, t, 150, { y: 0, width: CANVAS.width, height: CANVAS.height });
   const winner = state.home.score === state.away.score ? null
     : state.home.score > state.away.score ? state.home : state.away;
   ctx.textAlign = 'center';
@@ -382,7 +398,7 @@ export function createRenderer(canvas) {
       ctx.clearRect(0, 0, CANVAS.width, CANVAS.height);
       drawSurround(ctx, state, t);
       drawPitch(ctx);
-      drawBoards(ctx);
+      drawBoards(ctx, state.screen !== SCREEN_TITLE);
       drawGoals(ctx);
       drawPlayers(ctx, state, t);
       drawBall(ctx, state.ball, t);

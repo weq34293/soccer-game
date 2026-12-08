@@ -50,11 +50,17 @@ function paintKitBody(ctx, p, team, r) {
   ctx.fillStyle = kit.dark;
   ctx.fillRect(p.x - r, p.y + r * 0.45, r * 2, r * 0.6);
   ctx.restore();
-  // Rim light so the figure lifts off the grass.
-  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-  ctx.lineWidth = 1.6;
+  // A dark outline first, so the figure separates from the grass even
+  // shrunk to thumbnail size, then the rim light inside it.
+  ctx.strokeStyle = shade(kit.kit, 0.36);
+  ctx.lineWidth = 2.6;
   ctx.beginPath();
-  ctx.arc(p.x, p.y, r - 0.8, 0, Math.PI * 2);
+  ctx.arc(p.x, p.y, r - 1.3, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, r - 3.4, 0, Math.PI * 2);
   ctx.stroke();
 }
 
@@ -111,12 +117,52 @@ function paintPlayer(ctx, p, team, isControlled, t) {
   paintKitBody(ctx, p, team, r);
   ctx.restore();
   paintHead(ctx, p, r, bob);
-  // Number on the back, below the head.
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 11.5px system-ui, sans-serif';
+  // Boots at the front of the body, swung to the way he is moving, so a
+  // still frame still shows which way every man is facing.
+  if (speed > 60) {
+    const dx = p.vx / speed;
+    const dy = p.vy / speed;
+    ctx.fillStyle = '#10131c';
+    for (const s of [-0.55, 0.55]) {
+      const bx = p.x + (dx * Math.cos(s) - dy * Math.sin(s)) * (r + 1.5);
+      const by = p.y + (dx * Math.sin(s) + dy * Math.cos(s)) * (r + 1.5);
+      ctx.beginPath();
+      ctx.arc(bx, by, 2.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // Keeper's gloves: two pale mitts at the front corners of his body, so
+  // the last man reads as a keeper and not as another outfield disc.
+  if (p.role === 'keeper' && !(p.dive > 0)) {
+    ctx.fillStyle = '#f4f6fb';
+    ctx.strokeStyle = 'rgba(10,12,20,0.6)';
+    ctx.lineWidth = 1.2;
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(p.x + p.facing * r * 0.60, p.y + s * r * 0.88, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  // Number on the back, below the head, outlined so it survives the
+  // thumbnail test on either kit.
+  ctx.font = 'bold 12.5px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  ctx.lineWidth = 3.2;
+  ctx.strokeStyle = 'rgba(10,12,20,0.55)';
+  ctx.strokeText(String(p.number), p.x, p.y + r * 0.52);
+  ctx.fillStyle = '#ffffff';
   ctx.fillText(String(p.number), p.x, p.y + r * 0.52);
+  // Whoever carries the ball wears a slim gold ring, controlled or not,
+  // so the eye finds the ball carrier in any frame.
+  if (p.hasBall && !isControlled) {
+    ctx.strokeStyle = 'rgba(255,210,62,0.9)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r + 4.5, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   if (isControlled) {
     const pulse = 1.5 + Math.sin(t * 5) * 0.9;
     ctx.strokeStyle = '#ffd23e';
@@ -157,10 +203,10 @@ export function createBallPainter() {
     trail.unshift({ x: ball.x, y: ball.y, z: ball.z });
     if (trail.length > 12) trail.pop();
     const speed = Math.hypot(ball.vx, ball.vy);
-    if (speed > 380) {
+    if (speed > 300) {
       for (let i = trail.length - 1; i >= 3; i -= 2) {
         const g = trail[i];
-        ctx.fillStyle = `rgba(255,255,255,${0.16 * (1 - i / trail.length)})`;
+        ctx.fillStyle = `rgba(255,255,255,${0.21 * (1 - i / trail.length)})`;
         ctx.beginPath();
         ctx.arc(g.x, g.y - g.z * 0.45, 8 * (1 - i / (trail.length * 2.4)), 0, Math.PI * 2);
         ctx.fill();

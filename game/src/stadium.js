@@ -115,12 +115,24 @@ function drawBoardRun(ctx, x, y, length, horizontal, flip) {
   }
 }
 
-export function drawBoards(ctx) {
+export function drawBoards(ctx, gapTop = false) {
   const top = PITCH.y - BOARD.gap - BOARD.height;
   const bottom = PITCH.y + PITCH.height + BOARD.gap;
   const left = PITCH.x - BOARD.gap - BOARD.height;
   const right = PITCH.x + PITCH.width + BOARD.gap;
-  drawBoardRun(ctx, PITCH.x - BOARD.gap, top, PITCH.width + BOARD.gap * 2, true, false);
+  const runX = PITCH.x - BOARD.gap;
+  const runLen = PITCH.width + BOARD.gap * 2;
+  if (gapTop) {
+    // The broadcast scoreboard floats over the top-centre boards, and its
+    // progress line hangs just below the box: leave that stretch of the
+    // run unpainted so neither ever slices through the panel text.
+    const gapHalf = 276;
+    const mid = CANVAS.width / 2;
+    drawBoardRun(ctx, runX, top, mid - gapHalf - runX, true, false);
+    drawBoardRun(ctx, mid + gapHalf, top, runX + runLen - (mid + gapHalf), true, false);
+  } else {
+    drawBoardRun(ctx, runX, top, runLen, true, false);
+  }
   drawBoardRun(ctx, PITCH.x - BOARD.gap, bottom, PITCH.width + BOARD.gap * 2, true, false);
   drawBoardRun(ctx, left, PITCH.y - BOARD.gap, PITCH.height + BOARD.gap * 2, false, false);
   drawBoardRun(ctx, right, PITCH.y - BOARD.gap, PITCH.height + BOARD.gap * 2, false, true);
