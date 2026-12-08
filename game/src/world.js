@@ -60,7 +60,12 @@ export function kickoff(state, attackingTeam) {
   lineUp(state.away, attackingTeam === state.away);
   resetBall(state.ball, PITCH.x + PITCH.width / 2, PITCH.y + PITCH.height / 2);
   const taker = attackingTeam.players.find((p) => p.role === 'forward');
-  if (taker) { taker.hasBall = true; state.controlled = taker; }
+  if (taker) {
+    taker.hasBall = true;
+    // Control stays with the human's team: an away kickoff must not hand the
+    // human the away taker (the auto-switch picks the nearest home player).
+    if (taker.side === 'home') state.controlled = taker;
+  }
   state.goalTimer = 0;
   state.playTimer = 0;
 }
@@ -79,10 +84,17 @@ function tackleCheck(state) {
   if (state.playTimer < 1.0) return;
   const opp = carrier.side === 'home' ? state.away : state.home;
   for (const d of opp.players) {
-    if (d.role === 'keeper') continue;
+    // The keeper only tackles a carrier right on the goal line; outfield
+    // players tackle anywhere. The keeper reaches further than a field player.
+    if (d.role === 'keeper') {
+      const lineX = opp.side === 'home' ? PITCH.x : PITCH.x + PITCH.width;
+      if (Math.abs(state.ball.x - lineX) > 120) continue;
+    }
     if (d.tackleCooldown > 0) continue;
     const dist = Math.hypot(d.x - state.ball.x, d.y - state.ball.y);
-    if (dist < 22 && Math.hypot(d.x - carrier.x, d.y - carrier.y) < 36) {
+    const reach = d.role === 'keeper' ? 40 : 28;
+    const carrierReach = d.role === 'keeper' ? 52 : 44;
+    if (dist < reach && Math.hypot(d.x - carrier.x, d.y - carrier.y) < carrierReach) {
       giveBall(state, d);
       state.ball.vx = d.vx * 0.4;
       state.ball.vy = d.vy * 0.4;
@@ -144,7 +156,9 @@ function stepHuman(state, dt, input) {
   const axis = input.axis();
   const len = Math.hypot(axis.x, axis.y) || 1;
   const sprinting = input.sprint() && p.stamina > 0 && (axis.x !== 0 || axis.y !== 0);
-  const speed = sprinting ? PLAYER.sprintSpeed : PLAYER.walkSpeed;
+  // Dribbling at full sprint is too fast to defend: the carrier sprints at
+  // 85% so the press and the lane-cutter have a real chance to catch up.
+  const speed = sprinting ? PLAYER.sprintSpeed * (p.hasBall ? 0.85 : 1) : PLAYER.walkSpeed;
   if (sprinting) p.stamina = Math.max(0, p.stamina - STAMINA.sprintDrain * dt);
   else p.stamina = clamp(p.stamina + STAMINA.regen * dt, 0, STAMINA.max);
   p.vx = (axis.x / len) * speed * (axis.x || axis.y ? 1 : 0);
@@ -156,38 +170,65 @@ function stepHuman(state, dt, input) {
   if (p.hasBall && p.kickCooldown <= 0) {
     const oppGoalX = p.side === 'home' ? PITCH.x + PITCH.width : PITCH.x;
     const oppGoalY = PITCH.y + PITCH.height / 2;
+    const team = p.side === 'home' ? state.home : state.away;
     if (input.passPressed()) {
-      const mate = bestPassTarget(state.home, p, state.ball);
+      const mate = bestPassTarget(team, p, state.ball);
       if (mate) {
         kickBall(state.ball, mate.x + mate.vx * 0.3, mate.y + mate.vy * 0.3, PASS.power, 30);
         p.hasBall = false;
         p.kickCooldown = PASS.cooldown;
-        state.home.passes += 1;
+        team.passes += 1;
         state.stats.passes += 1;
-        state.events.push({ type: 'pass', team: 'home' });
+        state.events.push({ type: 'pass', team: p.side });
       }
     } else if (input.shootPressed()) {
       const aimY = oppGoalY + (state.rng.next() - 0.5) * GOAL.mouth * 0.5;
-      kickBall(state.ball, oppGoalX, aimY, SHOOT.power, 300);
+      kickBall(state.ball, oppGoalX, aimY, SHOOT.power, 200);
       p.hasBall = false;
       p.kickCooldown = SHOOT.cooldown;
-      state.home.shots += 1;
+      team.shots += 1;
       state.stats.shots += 1;
-      state.events.push({ type: 'shot', team: 'home' });
+      state.events.push({ type: 'shot', team: p.side });
     } else {
       const click = input.mouseClick();
       if (click) {
         const inPitch = click.x >= PITCH.x && click.x <= PITCH.x + PITCH.width
           && click.y >= PITCH.y && click.y <= PITCH.y + PITCH.height;
         if (inPitch) {
-          kickBall(state.ball, click.x, click.y, SHOOT.power, 260);
+          kickBall(state.ball, click.x, click.y, SHOOT.power, 200);
           p.hasBall = false;
           p.kickCooldown = SHOOT.cooldown;
-          state.home.shots += 1;
+          team.shots += 1;
           state.stats.shots += 1;
-          state.events.push({ type: 'shot', team: 'home' });
+          state.events.push({ type: 'shot', team: p.side });
         }
       }
+    }
+  }
+}
+
+// A fast ball crossing the line is a save if the keeper is on it: the ball
+// parries away instead of scoring, so shots on target are not automatic goals.
+function keeperSave(state) {
+  const ball = state.ball;
+  if (Math.hypot(ball.vx, ball.vy) < 480 || ball.z > 40) return;
+  const midY = PITCH.y + PITCH.height / 2;
+  const halfMouth = GOAL.mouth / 2;
+  if (Math.abs(ball.y - midY) >= halfMouth) return;
+  for (const team of [state.home, state.away]) {
+    const keeper = team.players.find((p) => p.role === 'keeper');
+    if (!keeper) continue;
+    // The keeper defends the goal on their own side: home left, away right.
+    const ownX = team.side === 'home' ? PITCH.x : PITCH.x + PITCH.width;
+    const nearLine = Math.abs(ball.x - ownX) < 60;
+    if (!nearLine) continue;
+    if (Math.hypot(keeper.x - ball.x, keeper.y - ball.y) < 42) {
+      ball.vx = -ball.vx * 0.45;
+      ball.vy += (state.rng.next() - 0.5) * 300;
+      ball.vz = 120;
+      ball.x += Math.sign(ball.vx || 1) * 4;
+      state.events.push({ type: 'save', team: team.side });
+      state.stats.saves = (state.stats.saves ?? 0) + 1;
     }
   }
 }
@@ -219,6 +260,7 @@ export function stepWorld(state, dt, input, human) {
   tackleCheck(state);
   const carrier = [...state.home.players, ...state.away.players].find((p) => p.hasBall);
   if (!carrier) stepBall(state.ball, dt);
+  keeperSave(state);
 
   if (ballInGoal(state.ball, 'left')) {
     state.away.score += 1;

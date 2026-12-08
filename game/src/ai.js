@@ -41,19 +41,25 @@ export function decideKeeper(keeper, team, ball, dt) {
   // Stand on the line between the ball and the centre of the goal.
   const t = clamp((ball.x - ownGoalX) / (PITCH.width || 1), 0, 1);
   const gx = ownGoalX + team.dir * KEEPER.line * (0.4 + 0.6 * (1 - Math.abs(ball.x - ownGoalX) / PITCH.width));
-  const gy = midY + clamp(ball.y - midY, -GOAL.mouth * 0.45, GOAL.mouth * 0.45) * 0.7;
+  const gy = midY + clamp(ball.y - midY, -GOAL.mouth * 0.45, GOAL.mouth * 0.45) * 0.9;
   const shotComing = Math.hypot(ball.vx, ball.vy) > 520
     && ((team.dir > 0 && ball.vx < 0) || (team.dir < 0 && ball.vx > 0));
   if (shotComing && keeper.dive <= 0 && Math.abs(ball.x - ownGoalX) < 420) {
     keeper.dive = 0.45;
-    const dy = clamp(ball.y - keeper.y, -1, 1);
-    keeper.vy = dy * KEEPER.diveSpeed;
-    keeper.vx = -team.dir * 120;
+    // Dive toward where the ball actually is, so the keeper covers the shot
+    // instead of lunging a fixed distance in the wrong direction.
+    keeper.vy = clamp((ball.y - keeper.y) / 0.45, -340, 340);
+    keeper.vx = -team.dir * 60;
   }
   if (keeper.dive > 0) {
     keeper.dive -= dt;
     keeper.x += keeper.vx * dt;
     keeper.y += keeper.vy * dt;
+  } else if (Math.abs(ball.x - ownGoalX) < 150 && Math.hypot(ball.vx, ball.vy) < 300) {
+    // A carrier bearing down on the goal: rush out and close them down
+    // instead of waiting on the line to be walked around. (Shots in flight
+    // are the dive's job, not the rush-out's.)
+    moveToward(keeper, ball.x, ball.y, PLAYER.sprintSpeed * 0.7, dt);
   } else {
     moveToward(keeper, gx, gy, PLAYER.walkSpeed * 0.9, dt);
   }
@@ -74,28 +80,35 @@ export function decideOutfield(p, team, opp, ball, state, dt, rng) {
     // With the ball: dribble upfield, shoot in range, pass when pressed.
     const gt = goalTarget(team);
     const dist = Math.hypot(gt.x - ball.x, gt.y - ball.y);
-    const pressed = opp.players.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 46);
+    const pressed = opp.players.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 40);
     if (dist < AI.shootRange && Math.abs(Math.atan2(gt.y - p.y, gt.x - p.x)) < AI.shootAngle + 0.5 && p.kickCooldown <= 0) {
       const aimY = gt.y + (rng.next() - 0.5) * GOAL.mouth * 0.6;
-      kickBall(ball, gt.x, aimY, 820, 260);
+      kickBall(ball, gt.x, aimY, 820, 200);
       team.shots += 1;
       p.hasBall = false;
       p.kickCooldown = 0.5;
       state.events.push({ type: 'shot', team: team.side });
       return;
     }
-    if (pressed && p.kickCooldown <= 0) {
+    // One pass per team per 1.2s: without it the ball ping-pongs between two
+    // pressed players and never travels upfield.
+    if (pressed && p.kickCooldown <= 0 && state.playTimer - (team.lastPass ?? -99) > 1.2) {
       const mate = bestPassTarget(team, p, ball);
       if (mate) {
         kickBall(ball, mate.x + mate.vx * AI.supportSpread / 300, mate.y, 520, 40);
         team.passes += 1;
+        team.lastPass = state.playTimer;
         p.hasBall = false;
         p.kickCooldown = 0.35;
         state.events.push({ type: 'pass', team: team.side });
         return;
       }
     }
-    moveToward(p, p.x + team.dir * 90, p.y + (PITCH.y + PITCH.height / 2 - p.y) * 0.12, speed, dt);
+    // Sprint into space when nobody is close; jog when marked, so attacks
+    // actually reach the box instead of recycling at midfield.
+    const nearestOpp = Math.min(...opp.players.map((q) => Math.hypot(q.x - p.x, q.y - p.y)));
+    const dribbleSpeed = nearestOpp > 80 ? PLAYER.sprintSpeed * 0.7 : speed;
+    moveToward(p, p.x + team.dir * 90, p.y + (PITCH.y + PITCH.height / 2 - p.y) * 0.12, dribbleSpeed, dt);
     return;
   }
 
@@ -109,13 +122,15 @@ export function decideOutfield(p, team, opp, ball, state, dt, rng) {
 
   if (theirBall) {
     if (closest) {
-      moveToward(p, ball.x, ball.y, PLAYER.sprintSpeed * 0.96, dt);
+      // The presser runs slightly slower than a sprinting carrier, so a good
+      // run beats the press and tackles come from interceptions, not magnets.
+      moveToward(p, ball.x, ball.y, PLAYER.sprintSpeed * 0.97, dt);
       return;
     }
     if (second) {
-      // Cut the passing lane between the carrier and the goal.
-      const gt = goalTarget(opp);
-      moveToward(p, (ball.x + gt.x) / 2, (ball.y + gt.y) / 2, speed, dt);
+      // Close on the carrier from the goal side: standing off at a lead
+      // never gets within tackle range.
+      moveToward(p, ball.x, ball.y, PLAYER.sprintSpeed * 0.97, dt);
       return;
     }
     moveToward(p, p.homeX + team.dir * 60, p.homeY, speed * 0.85, dt);
@@ -124,7 +139,7 @@ export function decideOutfield(p, team, opp, ball, state, dt, rng) {
 
   // Loose ball: closest player chases, everyone else holds shape.
   if (closest) {
-    moveToward(p, ball.x, ball.y, PLAYER.sprintSpeed * 0.96, dt);
+    moveToward(p, ball.x, ball.y, PLAYER.sprintSpeed * 0.85, dt);
   } else {
     moveToward(p, p.homeX, p.homeY, speed * 0.8, dt);
   }

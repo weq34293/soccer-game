@@ -12,8 +12,8 @@ export const PLAYER = { radius: 15, walkSpeed: 235, sprintSpeed: 330, accel: 240
 export const STAMINA = { max: 100, sprintDrain: 26, regen: 11, lowLine: 25 };
 export const SHOOT = { power: 880, placePower: 560, cooldown: 0.45 };
 export const PASS = { power: 460, lead: 0.55, cooldown: 0.3 };
-export const KEEPER = { line: 52, diveSpeed: 520, react: 0.12 };
-export const AI = { pressRadius: 320, supportSpread: 170, shootRange: 330, shootAngle: 0.62 };
+export const KEEPER = { line: 30, diveSpeed: 520, react: 0.12 };
+export const AI = { pressRadius: 320, supportSpread: 170, shootRange: 220, shootAngle: 0.62 };
 export const TEAMS = {
   home: { name: 'EMBER FC', short: 'EMB', kit: '#ff7a1a', trim: '#ffd23e', dark: '#7a2d00' },
   away: { name: 'TIDE UNITED', short: 'TID', kit: '#12b5a5', trim: '#b8fff4', dark: '#043d38' },

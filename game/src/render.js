@@ -61,10 +61,11 @@ function drawPitch(ctx, state) {
     ctx.beginPath();
     ctx.arc(side === 0 ? x + 105 : x + w - 105, y + h / 2, 4, 0, Math.PI * 2);
     ctx.fill();
-    // Corner arcs.
+    // Corner arcs: only the quarter inside the pitch.
     for (const cy of [y, y + h]) {
+      const start = side === 0 ? (cy === y ? 0 : -Math.PI / 2) : (cy === y ? Math.PI / 2 : Math.PI);
       ctx.beginPath();
-      ctx.arc(side === 0 ? x : x + w, cy, 18, 0, Math.PI * 2);
+      ctx.arc(side === 0 ? x : x + w, cy, 18, start, start + Math.PI / 2);
       ctx.stroke();
     }
   }
@@ -183,6 +184,12 @@ function drawBall(ctx, ball) {
   ctx.beginPath();
   ctx.ellipse(ball.x, ball.y + 8, shadowR, shadowR * 0.4, 0, 0, Math.PI * 2);
   ctx.fill();
+  // A thin dark ring so the white ball reads against the light stripes.
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y - lift * 0.45, 11 * scale, 0, Math.PI * 2);
+  ctx.stroke();
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   ctx.arc(ball.x, ball.y - lift * 0.45, 9 * scale, 0, Math.PI * 2);
@@ -229,11 +236,8 @@ function drawScoreboard(ctx, state) {
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 30px system-ui, sans-serif';
   ctx.fillText(`${state.home.score}  -  ${state.away.score}`, cx, 33);
+  // Clock sits at the right end of the board.
   ctx.fillStyle = '#ffd23e';
-  ctx.font = 'bold 18px system-ui, sans-serif';
-  ctx.fillText(clock, cx, 33 + 0);
-  // Clock sits under the score on the right side of the board.
-  ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 16px system-ui, sans-serif';
   ctx.textAlign = 'right';
   ctx.fillText(clock, cx + 238, 33);
@@ -348,8 +352,8 @@ export function createRenderer(canvas) {
   return {
     draw(state, t) {
       ctx.clearRect(0, 0, CANVAS.width, CANVAS.height);
-      drawCrowd(ctx, state, t);
       drawPitch(ctx, state);
+      drawCrowd(ctx, state, t);
       drawGoals(ctx);
       for (const team of [state.home, state.away]) {
         for (const p of team.players) drawPlayer(ctx, p, team, state.controlled, t);
