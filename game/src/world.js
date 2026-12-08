@@ -26,6 +26,9 @@ export function createWorld(seed) {
     screen: SCREEN_TITLE,
     clock: MATCH_SECONDS,
     scorer: null,
+    scorerInfo: null,
+    lastShot: null,
+    scorers: [],
     goalTimer: 0,
     playTimer: 0,
     crowdExcite: 0,
@@ -52,6 +55,9 @@ export function startMatch(state) {
   state.clock = MATCH_SECONDS;
   state.screen = SCREEN_PLAY;
   state.scorer = null;
+  state.scorerInfo = null;
+  state.lastShot = null;
+  state.scorers = [];
   kickoff(state, state.home);
 }
 
@@ -68,6 +74,7 @@ export function kickoff(state, attackingTeam) {
   }
   state.goalTimer = 0;
   state.playTimer = 0;
+  state.lastSaveAt = -9;
 }
 
 function giveBall(state, player) {
@@ -188,6 +195,7 @@ function stepHuman(state, dt, input) {
       p.kickCooldown = SHOOT.cooldown;
       team.shots += 1;
       state.stats.shots += 1;
+      state.lastShot = { side: p.side, number: p.number, name: p.name };
       state.events.push({ type: 'shot', team: p.side });
     } else {
       const click = input.mouseClick();
@@ -200,6 +208,7 @@ function stepHuman(state, dt, input) {
           p.kickCooldown = SHOOT.cooldown;
           team.shots += 1;
           state.stats.shots += 1;
+          state.lastShot = { side: p.side, number: p.number, name: p.name };
           state.events.push({ type: 'shot', team: p.side });
         }
       }
@@ -211,6 +220,10 @@ function stepHuman(state, dt, input) {
 // parries away instead of scoring, so shots on target are not automatic goals.
 function keeperSave(state) {
   const ball = state.ball;
+  // One parry is one save: without a beat between them, a ball rattling
+  // around the keeper's gloves would count the same save five times and
+  // the full-time stats would claim saves that never happened.
+  if (state.playTimer - (state.lastSaveAt ?? -9) < 0.45) return;
   if (Math.hypot(ball.vx, ball.vy) < 480 || ball.z > 40) return;
   const midY = PITCH.y + PITCH.height / 2;
   const halfMouth = GOAL.mouth / 2;
@@ -222,15 +235,56 @@ function keeperSave(state) {
     const ownX = team.side === 'home' ? PITCH.x : PITCH.x + PITCH.width;
     const nearLine = Math.abs(ball.x - ownX) < 60;
     if (!nearLine) continue;
+    // Only a ball actually heading into the mouth is a save: a shot flying
+    // wide passes the keeper by, and counting it would pad the stats with
+    // saves that never happened. The keeper's own distribution kick starts
+    // at his feet moving away from goal and must not count either.
+    if (ball.vx === 0) continue;
+    const timeToLine = (ownX - ball.x) / ball.vx;
+    if (timeToLine <= 0) continue;
+    const crossY = ball.y + ball.vy * timeToLine;
+    if (Math.abs(crossY - midY) >= halfMouth) continue;
     if (Math.hypot(keeper.x - ball.x, keeper.y - ball.y) < 42) {
       ball.vx = -ball.vx * 0.45;
       ball.vy += (state.rng.next() - 0.5) * 300;
       ball.vz = 120;
       ball.x += Math.sign(ball.vx || 1) * 4;
+      state.lastSaveAt = state.playTimer;
       state.events.push({ type: 'save', team: team.side });
       state.stats.saves = (state.stats.saves ?? 0) + 1;
     }
   }
+}
+
+// The match clock is three real minutes; the banner minute is the football
+// minute it stands for (1-90), so a late goal reads as 84', not 02:24.
+export function matchMinute(state) {
+  const played = MATCH_SECONDS - state.clock;
+  return Math.min(90, Math.floor((played / MATCH_SECONDS) * 90) + 1);
+}
+
+// A goal freezes play for the banner. Credit it to the player who took the
+// shot when the shot was the scoring team's; the scorer list feeds the
+// full-time screen, so a result shows who scored and when.
+function recordGoal(state, side) {
+  const team = side === 'home' ? state.home : state.away;
+  team.score += 1;
+  state.scorer = side;
+  state.screen = SCREEN_GOAL;
+  state.goalTimer = 2.6;
+  state.crowdExcite = 1;
+  const minute = matchMinute(state);
+  let credit = state.lastShot && state.lastShot.side === side ? state.lastShot : null;
+  if (!credit) {
+    // No shot to credit — the ball was dribbled or deflected over the
+    // line. Credit the scoring player nearest the ball: in practice the
+    // carrier who walked it in.
+    const nearest = nearestPlayer(team, state.ball.x, state.ball.y);
+    if (nearest) credit = { side, number: nearest.number, name: nearest.name };
+  }
+  state.scorerInfo = credit ? { ...credit, minute } : { side, number: 0, name: team.name, minute };
+  state.scorers.push(state.scorerInfo);
+  state.events.push({ type: 'goal', team: side });
 }
 
 export function stepWorld(state, dt, input, human) {
@@ -263,19 +317,9 @@ export function stepWorld(state, dt, input, human) {
   keeperSave(state);
 
   if (ballInGoal(state.ball, 'left')) {
-    state.away.score += 1;
-    state.scorer = 'away';
-    state.screen = SCREEN_GOAL;
-    state.goalTimer = 2.6;
-    state.crowdExcite = 1;
-    state.events.push({ type: 'goal', team: 'away' });
+    recordGoal(state, 'away');
   } else if (ballInGoal(state.ball, 'right')) {
-    state.home.score += 1;
-    state.scorer = 'home';
-    state.screen = SCREEN_GOAL;
-    state.goalTimer = 2.6;
-    state.crowdExcite = 1;
-    state.events.push({ type: 'goal', team: 'home' });
+    recordGoal(state, 'home');
   }
   if (state.messageTimer > 0) state.messageTimer -= dt;
 }

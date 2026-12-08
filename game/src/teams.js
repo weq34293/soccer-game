@@ -11,6 +11,14 @@ const FORMATION = [
   { role: 'forward', fx: 0.44, fy: 0.68 },
 ];
 
+// Shirt names in formation order (keeper first). The goal banner and the
+// full-time scorer list read these, so a goal is credited to a player,
+// not just to a team.
+const SHIRT_NAMES = {
+  home: ['ASH', 'BRUNO', 'COLE', 'VOSS', 'REYES'],
+  away: ['FROST', 'HALE', 'ITO', 'MARIN', 'SOLBERG'],
+};
+
 export function createTeam(side, seedJitter) {
   const team = TEAMS[side];
   const dir = side === 'home' ? 1 : -1;
@@ -23,6 +31,7 @@ export function createTeam(side, seedJitter) {
       id: `${side}-${i + 1}`,
       side,
       number: i + 1,
+      name: SHIRT_NAMES[side][i],
       role: spot.role,
       x: hx, y: hy,
       homeX: hx, homeY: hy,
@@ -32,9 +41,10 @@ export function createTeam(side, seedJitter) {
       facing: dir,
       kickCooldown: 0,
       dive: 0,
+      holdTime: 0,
     };
   });
-  return { side, name: team.name, short: team.short, kit: team.kit, trim: team.trim, dark: team.dark, dir, players, score: 0, shots: 0, passes: 0 };
+  return { side, name: team.name, short: team.short, kit: team.kit, trim: team.trim, dark: team.dark, pattern: team.pattern, dir, players, score: 0, shots: 0, passes: 0 };
 }
 
 export function lineUp(team, attacking) {

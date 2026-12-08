@@ -38,6 +38,24 @@ function ballCarrier(state) {
 export function decideKeeper(keeper, team, ball, dt) {
   const ownGoalX = team.dir > 0 ? PITCH.x : PITCH.x + PITCH.width;
   const midY = PITCH.y + PITCH.height / 2;
+  // A keeper who claims a loose ball must not keep it: after a beat he
+  // punts it to his furthest forward team-mate, restarting the attack.
+  // (Without this a claimed ball deadlocks the match in his hands.)
+  if (keeper.hasBall) {
+    keeper.holdTime = (keeper.holdTime ?? 0) + dt;
+    if (keeper.holdTime > 1.1) {
+      const forwards = team.players.filter((q) => q.role === 'forward');
+      const target = forwards.length > 0
+        ? forwards.reduce((a, b) => (Math.abs(b.x - (PITCH.x + PITCH.width / 2)) < Math.abs(a.x - (PITCH.x + PITCH.width / 2)) ? b : a))
+        : null;
+      const tx = target ? target.x + team.dir * 60 : PITCH.x + PITCH.width / 2;
+      const ty = target ? target.y : midY;
+      kickBall(ball, tx, ty, 640, 260);
+      keeper.hasBall = false;
+      keeper.holdTime = 0;
+    }
+    return;
+  }
   // Stand on the line between the ball and the centre of the goal.
   const t = clamp((ball.x - ownGoalX) / (PITCH.width || 1), 0, 1);
   const gx = ownGoalX + team.dir * KEEPER.line * (0.4 + 0.6 * (1 - Math.abs(ball.x - ownGoalX) / PITCH.width));
@@ -46,9 +64,12 @@ export function decideKeeper(keeper, team, ball, dt) {
     && ((team.dir > 0 && ball.vx < 0) || (team.dir < 0 && ball.vx > 0));
   if (shotComing && keeper.dive <= 0 && Math.abs(ball.x - ownGoalX) < 420) {
     keeper.dive = 0.45;
-    // Dive toward where the ball actually is, so the keeper covers the shot
-    // instead of lunging a fixed distance in the wrong direction.
-    keeper.vy = clamp((ball.y - keeper.y) / 0.45, -340, 340);
+    // Dive at where the shot will cross the line, not where the ball is
+    // now: a keeper who chases the ball's current height is always a beat
+    // behind a shot aimed at the corner.
+    const timeToLine = (ownGoalX - ball.x) / (ball.vx || -team.dir);
+    const crossY = clamp(ball.y + ball.vy * Math.max(0, timeToLine), midY - GOAL.mouth / 2, midY + GOAL.mouth / 2);
+    keeper.vy = clamp((crossY - keeper.y) / 0.45, -430, 430);
     keeper.vx = -team.dir * 60;
   }
   if (keeper.dive > 0) {
@@ -81,12 +102,21 @@ export function decideOutfield(p, team, opp, ball, state, dt, rng) {
     const gt = goalTarget(team);
     const dist = Math.hypot(gt.x - ball.x, gt.y - ball.y);
     const pressed = opp.players.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 40);
-    if (dist < AI.shootRange && Math.abs(Math.atan2(gt.y - p.y, gt.x - p.x)) < AI.shootAngle + 0.5 && p.kickCooldown <= 0) {
-      const aimY = gt.y + (rng.next() - 0.5) * GOAL.mouth * 0.6;
+    // The shooting cone is measured against the way the team attacks: a
+    // heading angle alone points the wrong way for the side attacking
+    // left, and a carrier who can never shoot just walks the ball in.
+    const dxGoal = (gt.x - p.x) * team.dir;
+    const inCone = dxGoal > 0 && Math.abs(gt.y - p.y) < dxGoal * 1.1 + 40;
+    if (dist < AI.shootRange && inCone && p.kickCooldown <= 0) {
+      // Aim is spread wider than the mouth: a shot that always finds the
+      // frame converts half the time and the match turns into basketball,
+      // so a fair share of AI shots miss the goal entirely.
+      const aimY = gt.y + (rng.next() - 0.5) * GOAL.mouth * 1.1;
       kickBall(ball, gt.x, aimY, 820, 200);
       team.shots += 1;
       p.hasBall = false;
-      p.kickCooldown = 0.5;
+      p.kickCooldown = 0.8;
+      state.lastShot = { side: team.side, number: p.number, name: p.name };
       state.events.push({ type: 'shot', team: team.side });
       return;
     }

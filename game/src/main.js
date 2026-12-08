@@ -45,7 +45,9 @@ function runShot(name) {
   stageShot(name, world);
   let painted = 0;
   function paint() {
-    renderer.draw(world, painted * 0.05);
+    // Paint at a lived-in time, not at t=0: the crowd is mid-sway, the
+    // confetti is mid-fall and the banners have settled into place.
+    renderer.draw(world, 2.35 + painted * 0.05);
     painted += 1;
     if (painted < 2) requestAnimationFrame(paint);
     else window.__shotReady = true;
